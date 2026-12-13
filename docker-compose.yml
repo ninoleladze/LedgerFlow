@@ -1,0 +1,81 @@
+name: ledgerflow
+
+x-service-env: &service-env
+  ASPNETCORE_ENVIRONMENT: Development
+  ConnectionStrings__RabbitMq: amqp://guest:guest@rabbitmq:5672
+  OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4317
+  OTEL_EXPORTER_OTLP_PROTOCOL: grpc
+
+x-depends: &infra
+  postgres:
+    condition: service_healthy
+  rabbitmq:
+    condition: service_healthy
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: ledgerflow
+      POSTGRES_PASSWORD: ledgerflow
+      POSTGRES_DB: postgres
+    ports: ["5432:5432"]
+    volumes:
+      - ./deploy/postgres-init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ledgerflow"]
+      interval: 3s
+      retries: 20
+
+  rabbitmq:
+    image: rabbitmq:4-management-alpine
+    ports: ["5672:5672", "15672:15672"]
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 5s
+      retries: 20
+
+  jaeger:
+    image: jaegertracing/jaeger:2.23.0
+    ports: ["16686:16686", "4317:4317"]
+
+  ledger:
+    build: { context: ., args: { PROJECT: src/Services/Ledger/LedgerFlow.Ledger.Api, ASSEMBLY: LedgerFlow.Ledger.Api } }
+    environment:
+      <<: *service-env
+      ConnectionStrings__Ledger: Host=postgres;Database=ledger;Username=ledgerflow;Password=ledgerflow;GSS Encryption Mode=Disable
+    ports: ["5101:8080"]
+    depends_on: *infra
+
+  payments:
+    build: { context: ., args: { PROJECT: src/Services/Payments/LedgerFlow.Payments.Api, ASSEMBLY: LedgerFlow.Payments.Api } }
+    environment:
+      <<: *service-env
+      ConnectionStrings__Payments: Host=postgres;Database=payments;Username=ledgerflow;Password=ledgerflow;GSS Encryption Mode=Disable
+    ports: ["5102:8080"]
+    depends_on: *infra
+
+  notifications:
+    build: { context: ., args: { PROJECT: src/Services/Notifications/LedgerFlow.Notifications.Api, ASSEMBLY: LedgerFlow.Notifications.Api } }
+    environment:
+      <<: *service-env
+      ConnectionStrings__Notifications: Host=postgres;Database=notifications;Username=ledgerflow;Password=ledgerflow;GSS Encryption Mode=Disable
+    ports: ["5103:8080"]
+    depends_on: *infra
+
+  gateway:
+    build: { context: ., args: { PROJECT: src/Gateway/LedgerFlow.Gateway, ASSEMBLY: LedgerFlow.Gateway } }
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4317
+      RateLimiting__TokenLimit: "2000"
+      RateLimiting__TokensPerSecond: "1000"
+      ReverseProxy__Clusters__ledger__Destinations__primary__Address: http://ledger:8080
+      ReverseProxy__Clusters__payments__Destinations__primary__Address: http://payments:8080
+      ReverseProxy__Clusters__notifications__Destinations__primary__Address: http://notifications:8080
+    ports: ["8080:8080"]
+    depends_on: [ledger, payments, notifications]
+
+volumes:
+  pgdata:

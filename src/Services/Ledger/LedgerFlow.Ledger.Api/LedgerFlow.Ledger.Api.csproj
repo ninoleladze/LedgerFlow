@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\BuildingBlocks\LedgerFlow.Contracts\LedgerFlow.Contracts.csproj" />
+    <ProjectReference Include="..\..\..\BuildingBlocks\LedgerFlow.ServiceDefaults\LedgerFlow.ServiceDefaults.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" PrivateAssets="all" />
+  </ItemGroup>
+</Project>
