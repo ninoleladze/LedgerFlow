@@ -33,7 +33,13 @@ public static class PaymentEndpoints
         var payments = app.MapGroup("/api/payments").WithTags("Payments");
 
         payments.MapPost("/", CreatePayment)
-            .WithSummary("Submit a payment (asynchronous). Requires an Idempotency-Key header.");
+            .WithSummary("Submit a payment (asynchronous). Requires an Idempotency-Key header.")
+            .WithDescription("Returns 202 with the new payment. Retrying with the same key and body replays the original payment (200, Idempotent-Replayed: true); the same key with a different body is rejected (422).")
+            .Produces<PaymentResponse>(StatusCodes.Status202Accepted)
+            .Produces<PaymentResponse>(StatusCodes.Status200OK)
+            .ProducesValidationProblem()
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status409Conflict);
         payments.MapGet("/{id:guid}", GetPayment).WithSummary("Current saga status of a payment");
         payments.MapGet("/", ListPayments).WithSummary("Recent payments, optionally for one account");
 
